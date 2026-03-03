@@ -1,13 +1,12 @@
 package com.abhishek.tour_management_api.dto;
 
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 @Data
 public class UpdateUserRequest {
 
-  @NotBlank @Email private String email;
+  @NotBlank private String username;
 
   private String firstName;
 

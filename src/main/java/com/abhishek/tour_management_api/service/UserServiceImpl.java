@@ -10,6 +10,7 @@ import com.abhishek.tour_management_api.respository.UserRepository;
 import io.micrometer.common.util.StringUtils;
 import jakarta.transaction.Transactional;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,8 @@ public class UserServiceImpl implements UserService {
 
   @Autowired PasswordEncoder passwordEncoder;
 
+  @Autowired JwtService jwtService;
+
   @Override
   public String signUp(SignUpRequest signUpRequest) {
     User user = getUser(signUpRequest);
@@ -30,33 +33,37 @@ public class UserServiceImpl implements UserService {
   }
 
   @Override
-  public String login(LoginRequest loginRequest) {
+  public LoginResponse login(LoginRequest loginRequest) {
+    LoginResponse loginResponse = new LoginResponse();
     User user =
         userRepository
             .findByUsername(loginRequest.getUsername())
             .orElseThrow(
                 () -> new UserNotFoundException("User does not exist. Please sign up first."));
     if (passwordEncoder.matches(loginRequest.getPassword(), user.getPassword())) {
-      return "Login successful. Welcome " + user.getFirstName() + " " + user.getLastName() + "!";
+      loginResponse.setJwtToken(jwtService.generateToken(loginRequest.getUsername()));
+      loginResponse.setMessage("Login successful. Welcome " + user.getFirstName() + "!");
     } else {
-      return "Invalid credentials, please try again.";
+      loginResponse.setMessage("Invalid credentials, please try again.");
     }
+    return loginResponse;
   }
 
-  public User getUserByEmail(String email) {
-    return userRepository.findByEmail(email).orElse(null);
+  public UserSearchResponse getUserByEmail(String email) {
+    User user =
+        userRepository
+            .findByEmail(email)
+            .orElseThrow(() -> new UserNotFoundException("No User found with email: " + email));
+    return TourManagementMapper.mapUsers(user);
   }
 
   @Override
   @Transactional
-  public User updateUser(UpdateUserRequest updateUserRequest) {
+  public UserSearchResponse updateUser(UpdateUserRequest updateUserRequest) {
     User user =
         userRepository
-            .findByEmail(updateUserRequest.getEmail())
-            .orElseThrow(
-                () ->
-                    new UserNotFoundException(
-                        "No User found with email: " + updateUserRequest.getEmail()));
+            .findByUsername(updateUserRequest.getUsername())
+            .orElseThrow(() -> new UserNotFoundException("User not found."));
     if (StringUtils.isNotBlank(updateUserRequest.getFirstName()))
       user.setFirstName((updateUserRequest.getFirstName()));
     if (StringUtils.isNotBlank(updateUserRequest.getLastName()))
@@ -64,14 +71,14 @@ public class UserServiceImpl implements UserService {
     if (StringUtils.isNotBlank(updateUserRequest.getGender()))
       user.setGender(updateUserRequest.getGender());
     userRepository.save(user);
-    return user;
+    return TourManagementMapper.mapUsers(user);
   }
 
   @Override
   public List<UserSearchResponse> getAllUsers() {
     List<User> users = userRepository.findAll();
     if (users.isEmpty()) throw new UserNotFoundException("No users found in the database.");
-    return TourManagementMapper.mapUsers(users);
+    return users.stream().map(TourManagementMapper::mapUsers).collect(Collectors.toList());
   }
 
   @Override
@@ -82,8 +89,8 @@ public class UserServiceImpl implements UserService {
             .orElseThrow(() -> new UserNotFoundException("Invalid Credentials."));
     if (!passwordEncoder.matches(changePasswordRequest.getOldPassword(), user.getPassword()))
       return "Invalid credentials.";
-    if(changePasswordRequest.getOldPassword().equals(changePasswordRequest.getNewPassword()))
-        return "Your new password cannot be the same as your old password. Please choose a different password.";
+    if (changePasswordRequest.getOldPassword().equals(changePasswordRequest.getNewPassword()))
+      return "Your new password cannot be the same as your old password. Please choose a different password.";
     user.setPassword(passwordEncoder.encode(changePasswordRequest.getNewPassword()));
     userRepository.save(user);
     return "Password updated successfully, " + user.getFirstName() + ".";
